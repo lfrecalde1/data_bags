@@ -1,7 +1,7 @@
 % Simple plot script for bag-exported MAT data
 clc, clear all, close all
 
-mat_file = 'experiment_3_betaflight_stable.mat';
+mat_file = 'gpu_lidar_may_03_liss_6_5.mat';
 if ~isfile(mat_file)
     [f, p] = uigetfile('*.mat', 'Select MAT file');
     if isequal(f, 0)
@@ -21,7 +21,7 @@ end
 
 %% Section to extrac the data
 motors_rad_s = d.rpm;
-mass = 0.85;
+mass = 1.24;
 acceleration = d.imu_linear_acc;
 force_body_frame = mass*acceleration;
 thrust = d.F;
@@ -55,7 +55,7 @@ plot(t, force_body_frame(1,:), t, force_body_frame(2,:), t, force_body_frame(3,:
 grid on;
 hold on
 plot(t, thrust, 'LineWidth', 1.2);
-plot(t, force_estimation, 'LineWidth', 1.2);
+plot(t, force_estimation, 'LineWidth', 2.2);
 title('IMU Linear Acceleration');
 xlabel('Time [s]');
 ylabel('m/s^2');
