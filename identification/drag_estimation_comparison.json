@@ -1,0 +1,219 @@
+[
+  {
+    "model": "linear4",
+    "speed_threshold_mps": 0.0,
+    "samples_used": 15617,
+    "fit_rmse_norm": 0.3465693623722955,
+    "full_rmse_norm": 0.3465693623722955,
+    "ipopt_status": "Solve_Succeeded",
+    "params": [
+      0.43509950270192943,
+      0.2924199459366657,
+      0.5471090785018946,
+      8.543626152852886e-09
+    ]
+  },
+  {
+    "model": "quad7",
+    "speed_threshold_mps": 0.0,
+    "samples_used": 15617,
+    "fit_rmse_norm": 0.24891481416350814,
+    "full_rmse_norm": 0.24891481416350814,
+    "ipopt_status": "Solve_Succeeded",
+    "params": [
+      0.152830816303078,
+      0.04257830421252751,
+      0.20255093431330057,
+      0.03148608489203722,
+      0.24472178027835473,
+      0.06841972275684999,
+      0.0020630250253049474
+    ]
+  },
+  {
+    "model": "linear4",
+    "speed_threshold_mps": 0.5,
+    "samples_used": 3871,
+    "fit_rmse_norm": 0.6825635789069087,
+    "full_rmse_norm": 0.34657233486864536,
+    "ipopt_status": "Solve_Succeeded",
+    "params": [
+      0.4355935137258984,
+      0.2927270708519945,
+      0.547772704678095,
+      -8.633373386449556e-09
+    ]
+  },
+  {
+    "model": "quad7",
+    "speed_threshold_mps": 0.5,
+    "samples_used": 3871,
+    "fit_rmse_norm": 0.4867051224815911,
+    "full_rmse_norm": 0.24892430242617858,
+    "ipopt_status": "Solve_Succeeded",
+    "params": [
+      0.1544148857812491,
+      0.04236645427700233,
+      0.2077732961242462,
+      0.02973448475852613,
+      0.24822604257546024,
+      0.06769631492768925,
+      0.0020322358709162435
+    ]
+  },
+  {
+    "model": "linear4",
+    "speed_threshold_mps": 1.0,
+    "samples_used": 3406,
+    "fit_rmse_norm": 0.721815397108037,
+    "full_rmse_norm": 0.34658358103734027,
+    "ipopt_status": "Solve_Succeeded",
+    "params": [
+      0.4364932557142343,
+      0.2932614546188063,
+      0.5478119666449323,
+      -6.689884597529432e-09
+    ]
+  },
+  {
+    "model": "quad7",
+    "speed_threshold_mps": 1.0,
+    "samples_used": 3406,
+    "fit_rmse_norm": 0.5169003777099449,
+    "full_rmse_norm": 0.2489583198486755,
+    "ipopt_status": "Solve_Succeeded",
+    "params": [
+      0.15741971216196216,
+      0.04196600790106804,
+      0.21671783529031102,
+      0.02674509240906164,
+      0.2484253124480035,
+      0.06765492719925895,
+      0.0020299004988042916
+    ]
+  },
+  {
+    "model": "linear4",
+    "speed_threshold_mps": 1.5,
+    "samples_used": 3298,
+    "fit_rmse_norm": 0.728841816024558,
+    "full_rmse_norm": 0.3466020873452287,
+    "ipopt_status": "Solve_Succeeded",
+    "params": [
+      0.43727123830738884,
+      0.29361421990676206,
+      0.5480009312917843,
+      -6.793067018075172e-09
+    ]
+  },
+  {
+    "model": "quad7",
+    "speed_threshold_mps": 1.5,
+    "samples_used": 3298,
+    "fit_rmse_norm": 0.5241087669882385,
+    "full_rmse_norm": 0.2490041301504514,
+    "ipopt_status": "Solve_Succeeded",
+    "params": [
+      0.1597134464926812,
+      0.04166400806912134,
+      0.2226623693036452,
+      0.024759942396396988,
+      0.2492323168442593,
+      0.06748911303287858,
+      0.0020226687951980953
+    ]
+  },
+  {
+    "model": "linear4",
+    "speed_threshold_mps": 2.0,
+    "samples_used": 3216,
+    "fit_rmse_norm": 0.730668710909396,
+    "full_rmse_norm": 0.3466473340673328,
+    "ipopt_status": "Solve_Succeeded",
+    "params": [
+      0.4384804351759194,
+      0.2937667541799386,
+      0.5486804339399518,
+      -6.842838774971618e-09
+    ]
+  },
+  {
+    "model": "quad7",
+    "speed_threshold_mps": 2.0,
+    "samples_used": 3216,
+    "fit_rmse_norm": 0.529117089247685,
+    "full_rmse_norm": 0.24907695042544553,
+    "ipopt_status": "Solve_Succeeded",
+    "params": [
+      0.16305388355968709,
+      0.04123011759522659,
+      0.22517065678009376,
+      0.02392123562790078,
+      0.25193642469492034,
+      0.06694114135329689,
+      0.0020018810912214883
+    ]
+  },
+  {
+    "model": "linear4",
+    "speed_threshold_mps": 2.5,
+    "samples_used": 2983,
+    "fit_rmse_norm": 0.7394186809380091,
+    "full_rmse_norm": 0.3469043414057576,
+    "ipopt_status": "Solve_Succeeded",
+    "params": [
+      0.4403954721783335,
+      0.3006013388328902,
+      0.5509716155620865,
+      -6.899443887789903e-09
+    ]
+  },
+  {
+    "model": "quad7",
+    "speed_threshold_mps": 2.5,
+    "samples_used": 2983,
+    "fit_rmse_norm": 0.5402736630966009,
+    "full_rmse_norm": 0.24976365832676256,
+    "ipopt_status": "Solve_Succeeded",
+    "params": [
+      0.1677804991485239,
+      0.04062341822033346,
+      0.27310321534844184,
+      0.009498780718298627,
+      0.26018456477442375,
+      0.06529389154507304,
+      0.001954485886408007
+    ]
+  },
+  {
+    "model": "linear4",
+    "speed_threshold_mps": 3.0,
+    "samples_used": 2309,
+    "fit_rmse_norm": 0.7638545209966612,
+    "full_rmse_norm": 0.35173633016222994,
+    "ipopt_status": "Solve_Succeeded",
+    "params": [
+      0.4443725216970028,
+      0.3389811133629671,
+      0.5618117007985635,
+      -7.1424460861070155e-09
+    ]
+  },
+  {
+    "model": "quad7",
+    "speed_threshold_mps": 3.0,
+    "samples_used": 2309,
+    "fit_rmse_norm": 0.5643976358905362,
+    "full_rmse_norm": 0.256900571463628,
+    "ipopt_status": "Solve_Succeeded",
+    "params": [
+      0.17568917912018697,
+      0.03961438148930416,
+      0.338981084443376,
+      9.362711559908326e-09,
+      0.30111711449618334,
+      0.05724439817031761,
+      0.0016877003871433823
+    ]
+  }
+]

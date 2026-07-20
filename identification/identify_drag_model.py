@@ -1,0 +1,458 @@
+#!/usr/bin/env python3
+import argparse
+import json
+from pathlib import Path
+
+import casadi as ca
+import matplotlib
+
+matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt
+import numpy as np
+from scipy.io import loadmat, savemat
+
+
+DEFAULT_MAT = "delay_verification_actuator_18ms_fast_simulation.mat"
+GRAVITY = 9.81
+MASS = 1.24
+
+
+def find_default_mat(script_dir: Path) -> Path:
+    candidates = [
+        Path.cwd() / DEFAULT_MAT,
+        script_dir / DEFAULT_MAT,
+        script_dir.parent / DEFAULT_MAT,
+        script_dir.parent.parent / DEFAULT_MAT,
+        script_dir.parent.parent.parent / DEFAULT_MAT,
+    ]
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    return candidates[0]
+
+
+def quat_to_rot_wxyz(q: np.ndarray) -> np.ndarray:
+    qw, qx, qy, qz = q
+    n = np.linalg.norm(q)
+    if n <= 0.0:
+        return np.eye(3)
+    qw, qx, qy, qz = q / n
+    return np.array(
+        [
+            [
+                1.0 - 2.0 * (qy * qy + qz * qz),
+                2.0 * (qx * qy - qz * qw),
+                2.0 * (qx * qz + qy * qw),
+            ],
+            [
+                2.0 * (qx * qy + qz * qw),
+                1.0 - 2.0 * (qx * qx + qz * qz),
+                2.0 * (qy * qz - qx * qw),
+            ],
+            [
+                2.0 * (qx * qz - qy * qw),
+                2.0 * (qy * qz + qx * qw),
+                1.0 - 2.0 * (qx * qx + qy * qy),
+            ],
+        ]
+    )
+
+
+def load_signals(mat_file: Path, stride: int, max_samples: int | None, force_key: str = "act_force_z") -> dict:
+    data = loadmat(mat_file)
+
+    x = np.asarray(data["x"], dtype=float)
+    imu_linear_acc_body = np.asarray(data["imu_linear_acc"], dtype=float)
+    if force_key not in data:
+        available = ", ".join(sorted(key for key in data.keys() if not key.startswith("__")))
+        raise KeyError(f"Force key `{force_key}` not found in {mat_file}. Available keys: {available}")
+    force_z = np.asarray(data[force_key], dtype=float).squeeze()
+    timestamps = np.asarray(data["timestamps"], dtype=float).squeeze()
+
+    n = min(x.shape[1], imu_linear_acc_body.shape[1], force_z.shape[0], timestamps.shape[0])
+    idx = np.arange(0, n, max(stride, 1), dtype=int)
+    if max_samples is not None and idx.shape[0] > max_samples:
+        pick = np.linspace(0, idx.shape[0] - 1, max_samples).round().astype(int)
+        idx = idx[pick]
+
+    t = timestamps[idx]
+    t = t - t[0]
+    v_world = x[3:6, idx]
+    quat_wxyz = x[6:10, idx]
+    imu_linear_acc_body = imu_linear_acc_body[:, idx]
+    force_z = force_z[idx]
+
+    rotations = np.stack([quat_to_rot_wxyz(quat_wxyz[:, i]) for i in range(idx.shape[0])], axis=0)
+
+    return {
+        "t": t,
+        "v_world": v_world,
+        "quat_wxyz": quat_wxyz,
+        "imu_linear_acc_body": imu_linear_acc_body,
+        "act_force_z": force_z,
+        "force_key": force_key,
+        "rotations": rotations,
+    }
+
+
+def build_regression(
+    signals: dict,
+    mass: float,
+    imu_is_specific_force: bool,
+    speed_threshold: float,
+    smooth_eps: float,
+) -> tuple[np.ndarray, np.ndarray, dict]:
+    v_world = signals["v_world"]
+    imu_linear_acc_body = signals["imu_linear_acc_body"]
+    act_force_z = signals["act_force_z"]
+    rotations = signals["rotations"]
+
+    n = v_world.shape[1]
+    z_body_world = np.zeros((3, n))
+    v_body = np.zeros((3, n))
+    target_world = np.zeros((3, n))
+    design_all = np.zeros((3 * n, 7))
+    rhs_all = np.zeros(3 * n)
+
+    gravity_world = np.array([0.0, 0.0, GRAVITY])
+
+    for i in range(n):
+        R = rotations[i]
+        z_body_world[:, i] = R[:, 2]
+        v_body[:, i] = R.T @ v_world[:, i]
+
+        imu_world = R @ imu_linear_acc_body[:, i]
+        target_world[:, i] = imu_world if imu_is_specific_force else imu_world + gravity_world
+
+        thrust_acc_world = (act_force_z[i] / mass) * z_body_world[:, i]
+        rhs_i = target_world[:, i] - thrust_acc_world
+
+        vx, vy, vz = v_body[:, i]
+        sx = np.sqrt(vx * vx + smooth_eps * smooth_eps)
+        sy = np.sqrt(vy * vy + smooth_eps * smooth_eps)
+        sz = np.sqrt(vz * vz + smooth_eps * smooth_eps)
+        design_i = np.column_stack(
+            (
+                R @ np.array([-vx, 0.0, 0.0]),
+                R @ np.array([-vx * sx, 0.0, 0.0]),
+                R @ np.array([0.0, -vy, 0.0]),
+                R @ np.array([0.0, -vy * sy, 0.0]),
+                R @ np.array([0.0, 0.0, -vz]),
+                R @ np.array([0.0, 0.0, -vz * sz]),
+                R @ np.array([0.0, 0.0, vx * vx + vy * vy]),
+            )
+        )
+
+        row_slice = slice(3 * i, 3 * i + 3)
+        design_all[row_slice, :] = design_i
+        rhs_all[row_slice] = rhs_i
+
+    horizontal_speed_body = np.sqrt(v_body[0, :] ** 2 + v_body[1, :] ** 2)
+    sample_mask = horizontal_speed_body >= speed_threshold
+    if not np.any(sample_mask):
+        raise ValueError(
+            f"No samples satisfy body horizontal speed >= {speed_threshold} m/s."
+        )
+
+    row_mask = np.repeat(sample_mask, 3)
+    design = design_all[row_mask, :]
+    rhs = rhs_all[row_mask]
+
+    extra = {
+        "z_body_world": z_body_world,
+        "v_body": v_body,
+        "target_world": target_world,
+        "horizontal_speed_body": horizontal_speed_body,
+        "sample_mask": sample_mask,
+        "design_all": design_all,
+        "rhs_all": rhs_all,
+    }
+    return design, rhs, extra
+
+
+def solve_drag_ipopt(design: np.ndarray, rhs: np.ndarray) -> tuple[np.ndarray, dict]:
+    p = ca.MX.sym("p", 7)
+    A = ca.DM(design)
+    b = ca.DM(rhs)
+    residual = A @ p - b
+    objective = ca.sumsqr(residual) / design.shape[0]
+
+    nlp = {"x": p, "f": objective}
+    solver = ca.nlpsol(
+        "solver",
+        "ipopt",
+        nlp,
+        {
+            "ipopt.print_level": 0,
+            "ipopt.sb": "yes",
+            "print_time": False,
+        },
+    )
+    solution = solver(
+        x0=np.array([0.1, 0.01, 0.1, 0.01, 0.1, 0.01, 0.01]),
+        lbx=np.zeros(7),
+        ubx=np.array([100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0]),
+    )
+    params = np.array(solution["x"]).reshape(-1)
+    stats = solver.stats()
+    return params, stats
+
+
+def compute_model(
+    signals: dict,
+    params: np.ndarray,
+    mass: float,
+    imu_is_specific_force: bool,
+    speed_threshold: float,
+    smooth_eps: float,
+) -> dict:
+    design, rhs, extra = build_regression(signals, mass, imu_is_specific_force, speed_threshold, smooth_eps)
+    predicted_fit_world_flat = design @ params
+    residual_fit_flat = predicted_fit_world_flat - rhs
+
+    n = signals["t"].shape[0]
+    predicted_all_world_flat = extra["design_all"] @ params
+    residual_all_flat = predicted_all_world_flat - extra["rhs_all"]
+    predicted_drag_world = predicted_all_world_flat.reshape(n, 3).T
+    measured_drag_world = extra["rhs_all"].reshape(n, 3).T
+    residual_world = residual_all_flat.reshape(n, 3).T
+    fit_sample_mask = extra["sample_mask"]
+    fit_residual_world = residual_fit_flat.reshape(np.count_nonzero(fit_sample_mask), 3).T
+
+    kx1, kx2, ky1, ky2, kz1, kz2, kh = params
+    vx, vy, vz = extra["v_body"]
+    sx = np.sqrt(vx * vx + smooth_eps * smooth_eps)
+    sy = np.sqrt(vy * vy + smooth_eps * smooth_eps)
+    sz = np.sqrt(vz * vz + smooth_eps * smooth_eps)
+    predicted_drag_body = np.vstack(
+        (
+            -kx1 * vx - kx2 * vx * sx,
+            -ky1 * vy - ky2 * vy * sy,
+            -kz1 * vz - kz2 * vz * sz + kh * (vx * vx + vy * vy),
+        )
+    )
+
+    return {
+        "design": design,
+        "rhs": rhs,
+        "v_body": extra["v_body"],
+        "target_world": extra["target_world"],
+        "measured_drag_world": measured_drag_world,
+        "predicted_drag_world": predicted_drag_world,
+        "predicted_drag_body": predicted_drag_body,
+        "residual_world": residual_world,
+        "fit_residual_world": fit_residual_world,
+        "fit_sample_mask": fit_sample_mask,
+        "horizontal_speed_body": extra["horizontal_speed_body"],
+    }
+
+
+def save_results(
+    output_dir: Path,
+    params: np.ndarray,
+    stats: dict,
+    model: dict,
+    signals: dict,
+    speed_threshold: float,
+    smooth_eps: float,
+) -> None:
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    names = ("kx1", "kx2", "ky1", "ky2", "kz1", "kz2", "kh")
+    result = {name: float(value) for name, value in zip(names, params)}
+    result["ipopt_return_status"] = stats.get("return_status", "")
+    result["samples_total"] = int(signals["t"].shape[0])
+    result["samples_used"] = int(np.count_nonzero(model["fit_sample_mask"]))
+    result["speed_threshold_mps"] = float(speed_threshold)
+    result["smooth_eps"] = float(smooth_eps)
+    result["force_key"] = str(signals.get("force_key", "act_force_z"))
+    residual = model["residual_world"]
+    fit_residual = model["fit_residual_world"]
+    result["rmse_world_x"] = float(np.sqrt(np.mean(residual[0, :] ** 2)))
+    result["rmse_world_y"] = float(np.sqrt(np.mean(residual[1, :] ** 2)))
+    result["rmse_world_z"] = float(np.sqrt(np.mean(residual[2, :] ** 2)))
+    result["rmse_world_norm"] = float(np.sqrt(np.mean(np.sum(residual**2, axis=0))))
+    result["fit_rmse_world_x"] = float(np.sqrt(np.mean(fit_residual[0, :] ** 2)))
+    result["fit_rmse_world_y"] = float(np.sqrt(np.mean(fit_residual[1, :] ** 2)))
+    result["fit_rmse_world_z"] = float(np.sqrt(np.mean(fit_residual[2, :] ** 2)))
+    result["fit_rmse_world_norm"] = float(np.sqrt(np.mean(np.sum(fit_residual**2, axis=0))))
+
+    with (output_dir / "drag_identification_results.json").open("w", encoding="utf-8") as f:
+        json.dump(result, f, indent=2)
+
+    savemat(
+        output_dir / "drag_identification_results.mat",
+        {
+            "params": params.reshape(-1, 1),
+            "param_names": np.array(names, dtype=object),
+            "time": signals["t"],
+            "v_body": model["v_body"],
+            "measured_drag_world": model["measured_drag_world"],
+            "predicted_drag_world": model["predicted_drag_world"],
+            "predicted_drag_body": model["predicted_drag_body"],
+            "residual_world": model["residual_world"],
+            "fit_sample_mask": model["fit_sample_mask"].astype(np.uint8).reshape(1, -1),
+            "horizontal_speed_body": model["horizontal_speed_body"].reshape(1, -1),
+            "force_key": np.array([signals.get("force_key", "act_force_z")], dtype=object),
+        },
+    )
+
+
+def save_figure(fig: plt.Figure, output_dir: Path, name: str) -> None:
+    fig.tight_layout()
+    fig.savefig(output_dir / f"{name}.png", dpi=180)
+    fig.savefig(output_dir / f"{name}.pdf")
+    plt.close(fig)
+
+
+def plot_results(output_dir: Path, signals: dict, model: dict) -> None:
+    t = signals["t"]
+    labels = ("x", "y", "z")
+    fit_mask = model["fit_sample_mask"]
+
+    fig, axes = plt.subplots(3, 1, figsize=(11, 8), sharex=True)
+    for i, label in enumerate(labels):
+        axes[i].plot(t, model["measured_drag_world"][i, :], label=f"measured drag world {label}")
+        axes[i].plot(t, model["predicted_drag_world"][i, :], "--", label=f"model drag world {label}")
+        axes[i].scatter(
+            t[fit_mask],
+            model["measured_drag_world"][i, fit_mask],
+            s=2,
+            alpha=0.25,
+            label="fit samples",
+        )
+        axes[i].set_ylabel("accel [m/s^2]")
+        axes[i].legend(loc="best")
+        axes[i].grid(True)
+    axes[-1].set_xlabel("time [s]")
+    save_figure(fig, output_dir, "drag_world_measured_vs_model")
+
+    fig, axes = plt.subplots(3, 1, figsize=(11, 8), sharex=True)
+    for i, label in enumerate(labels):
+        axes[i].plot(t, model["residual_world"][i, :], label=f"residual {label}")
+        axes[i].set_ylabel("accel [m/s^2]")
+        axes[i].legend(loc="best")
+        axes[i].grid(True)
+    axes[-1].set_xlabel("time [s]")
+    save_figure(fig, output_dir, "drag_model_residuals")
+
+    fig, axes = plt.subplots(3, 1, figsize=(11, 8), sharex=True)
+    for i, label in enumerate(labels):
+        axes[i].plot(t, model["v_body"][i, :], label=f"v_body {label}")
+        axes[i].set_ylabel("velocity [m/s]")
+        axes[i].legend(loc="best")
+        axes[i].grid(True)
+    axes[-1].set_xlabel("time [s]")
+    save_figure(fig, output_dir, "body_frame_velocity")
+
+    fig, ax = plt.subplots(1, 1, figsize=(11, 4))
+    ax.plot(t, model["horizontal_speed_body"], label="body horizontal speed")
+    ax.scatter(t[fit_mask], model["horizontal_speed_body"][fit_mask], s=2, alpha=0.35, label="fit samples")
+    ax.set_ylabel("speed [m/s]")
+    ax.set_xlabel("time [s]")
+    ax.legend(loc="best")
+    ax.grid(True)
+    save_figure(fig, output_dir, "fit_sample_speed_window")
+
+
+def parse_args() -> argparse.Namespace:
+    script_dir = Path(__file__).resolve().parent
+    parser = argparse.ArgumentParser(
+        description="Identify the mass-normalized quadrotor drag model with CasADi/IPOPT."
+    )
+    parser.add_argument(
+        "--mat-file",
+        default=str(find_default_mat(script_dir)),
+        help="Input simulation .mat file (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--output-dir",
+        default=str(script_dir),
+        help="Folder where results and plots are saved (default: this script folder).",
+    )
+    parser.add_argument(
+        "--mass",
+        type=float,
+        default=MASS,
+        help="Quadrotor mass in kg (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--stride",
+        type=int,
+        default=1,
+        help="Use every Nth sample for identification (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--max-samples",
+        type=int,
+        default=None,
+        help="Optional maximum number of samples selected uniformly after stride.",
+    )
+    parser.add_argument(
+        "--imu-is-kinematic-acceleration",
+        action="store_true",
+        help="Use R*a_imu + g*zW as target. Default assumes IMU stores R^T(a + g*zW).",
+    )
+    parser.add_argument(
+        "--speed-threshold",
+        type=float,
+        default=1.0,
+        help="Fit only samples with sqrt(vx_body^2 + vy_body^2) above this value (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--smooth-eps",
+        type=float,
+        default=0.0,
+        help="Smooth |v| as sqrt(v^2 + eps^2). eps=0 reproduces |v| (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--force-key",
+        default="act_force_z",
+        help="MAT key for body z force, for example act_force_z or applied_force_z (default: %(default)s).",
+    )
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    mat_file = Path(args.mat_file).expanduser().resolve()
+    output_dir = Path(args.output_dir).expanduser().resolve()
+
+    signals = load_signals(mat_file, args.stride, args.max_samples, args.force_key)
+    imu_is_specific_force = not args.imu_is_kinematic_acceleration
+    design, rhs, _ = build_regression(
+        signals,
+        args.mass,
+        imu_is_specific_force,
+        args.speed_threshold,
+        args.smooth_eps,
+    )
+    params, stats = solve_drag_ipopt(design, rhs)
+    model = compute_model(
+        signals,
+        params,
+        args.mass,
+        imu_is_specific_force,
+        args.speed_threshold,
+        args.smooth_eps,
+    )
+
+    save_results(output_dir, params, stats, model, signals, args.speed_threshold, args.smooth_eps)
+    plot_results(output_dir, signals, model)
+
+    print("Identified mass-normalized drag parameters:")
+    print(f"  kx1 = {params[0]:.8g}")
+    print(f"  kx2 = {params[1]:.8g}")
+    print(f"  ky1 = {params[2]:.8g}")
+    print(f"  ky2 = {params[3]:.8g}")
+    print(f"  kz1 = {params[4]:.8g}")
+    print(f"  kz2 = {params[5]:.8g}")
+    print(f"  kh  = {params[6]:.8g}")
+    print(f"Force key: {args.force_key}")
+    print(f"Used {np.count_nonzero(model['fit_sample_mask'])} / {signals['t'].shape[0]} samples")
+    print(f"Saved results to {output_dir}")
+
+
+if __name__ == "__main__":
+    main()

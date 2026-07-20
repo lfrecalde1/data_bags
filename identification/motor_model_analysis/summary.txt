@@ -1,0 +1,35 @@
+motor_model bag analysis
+bag: /home/fer/payload_transportation_ws/motor_model
+robot: eagle11
+window: 180.000 to 205.000 s, relative to first bag message
+
+sample counts:
+  trpy_cmd: 6250
+  actuator_wrench: 10000
+  odom: 6250
+
+command timing:
+  trpy_cmd max dt: 0.007642 s
+  trpy_cmd p99 dt: 0.006012 s
+
+ranges in selected window:
+  speed norm min/max: 0.000220279 / 12.9743 m/s
+  |wd| min/max: 0.00104351 / 21.4066 rad/s
+  max abs trpy torque component min/max: 6.34882e-05 / 0.5 N*m
+  trpy torque norm min/max: 7.94174e-05 / 0.758535 N*m
+
+suspect condition:
+  |wd| < 0.001, max(|torque_i|) > 0.3, |v| > 3
+  samples: 0 / 6250
+
+wrench tracking, actuator telemetry interpolated to trpy_cmd times:
+  max abs desired - ctrl [Fz Tx Ty Tz]: [20.450226  0.376623  0.376623  0.386009]
+  max abs desired - applied [Fz Tx Ty Tz]: [18.556841  0.33916   0.216952  0.550327]
+  max abs ctrl - applied [Fz Tx Ty Tz]: [10.661427  0.328431  0.317718  0.300139]
+
+rotor speed saturation:
+  omega limit used for check: 4000 rad/s
+  ctrl omega max per motor: [2700. 2700. 2700. 2700.]
+  act omega max per motor: [2689.407509 2695.494755 2696.215036 2692.165525]
+  samples with any ctrl omega near limit: 0 / 10000
+  samples with any act omega near limit: 0 / 10000

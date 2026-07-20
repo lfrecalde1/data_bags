@@ -24,6 +24,8 @@ setup(
     entry_points={
         "console_scripts": [
             "bag_data = data_bags.main:main",
+            "bag_data_simulation = data_bags.main_simulation:main",
+            "main_simulation = data_bags.main_simulation:main",
         ],
     },
 )
