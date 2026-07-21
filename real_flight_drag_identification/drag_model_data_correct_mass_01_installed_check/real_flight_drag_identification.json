@@ -1,0 +1,23 @@
+{
+  "kx1": 0.252954827395117,
+  "kx2": 0.0006687857282156365,
+  "ky1": 0.3211255061425994,
+  "ky2": 0.0032058370547855142,
+  "kz1": 0.08362607227240867,
+  "kz2": 0.07827993005292515,
+  "kh": 0.0027930555469719964,
+  "mass": 0.85,
+  "kf": 2.110740925780823e-06,
+  "smooth_eps": 0.05,
+  "speed_threshold_mps": 1.0,
+  "imu_is_specific_force": true,
+  "samples_total": 2000,
+  "samples_used": 482,
+  "ipopt_return_status": "Solve_Succeeded",
+  "rmse_world_norm": 3.051492422080765,
+  "fit_rmse_world_norm": 0.5502459785910235,
+  "count_/eagle8/odom": 40246,
+  "count_/eagle8/imu": 83710,
+  "count_/eagle8/trpy_cmd": 35272,
+  "count_/eagle8/betaflight": 83721
+}

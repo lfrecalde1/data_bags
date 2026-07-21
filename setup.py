@@ -10,7 +10,7 @@ setup(
         ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
         ("share/" + package_name, ["package.xml"]),
     ],
-    install_requires=["setuptools"],
+    install_requires=["setuptools", "mcap", "mcap-ros2-support"],
     zip_safe=True,
     maintainer="fer",
     maintainer_email="lfrecalde1@espe.edu.ec",
@@ -26,6 +26,8 @@ setup(
             "bag_data = data_bags.main:main",
             "bag_data_simulation = data_bags.main_simulation:main",
             "main_simulation = data_bags.main_simulation:main",
+            "real_flight_drag_identification = data_bags.real_flight_drag_identification:main",
+            "real_flight_bag_plots = data_bags.real_flight_bag_plots:main",
         ],
     },
 )

@@ -1,0 +1,23 @@
+{
+  "kx1": 0.25695878036098335,
+  "kx2": 1.1656991816645812e-06,
+  "ky1": 0.3252601555688399,
+  "ky2": 0.0034630746554570823,
+  "kz1": -4.822953229341548e-09,
+  "kz2": -8.221355972774274e-09,
+  "kh": 0.007193162319968664,
+  "ipopt_return_status": "Solve_Succeeded",
+  "samples_total": 40242,
+  "samples_used": 9743,
+  "speed_threshold_mps": 1.0,
+  "smooth_eps": 0.05,
+  "force_key": "onboard_force_z_body",
+  "rmse_world_x": 0.3256360686281069,
+  "rmse_world_y": 0.21559381153109483,
+  "rmse_world_z": 3.1828065998071806,
+  "rmse_world_norm": 3.2066770015918693,
+  "fit_rmse_world_x": 0.4870070848452618,
+  "fit_rmse_world_y": 0.4266792946427975,
+  "fit_rmse_world_z": 0.6143126586687517,
+  "fit_rmse_world_norm": 0.8925307634849488
+}

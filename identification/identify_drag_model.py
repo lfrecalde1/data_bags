@@ -59,7 +59,14 @@ def quat_to_rot_wxyz(q: np.ndarray) -> np.ndarray:
     )
 
 
-def load_signals(mat_file: Path, stride: int, max_samples: int | None, force_key: str = "act_force_z") -> dict:
+def load_signals(
+    mat_file: Path,
+    stride: int,
+    max_samples: int | None,
+    force_key: str = "act_force_z",
+    start_time: float = 0.0,
+    end_time: float | None = None,
+) -> dict:
     data = loadmat(mat_file)
 
     x = np.asarray(data["x"], dtype=float)
@@ -71,13 +78,20 @@ def load_signals(mat_file: Path, stride: int, max_samples: int | None, force_key
     timestamps = np.asarray(data["timestamps"], dtype=float).squeeze()
 
     n = min(x.shape[1], imu_linear_acc_body.shape[1], force_z.shape[0], timestamps.shape[0])
-    idx = np.arange(0, n, max(stride, 1), dtype=int)
+    relative_time = timestamps[:n] - timestamps[0]
+    time_mask = relative_time >= start_time
+    if end_time is not None:
+        time_mask &= relative_time <= end_time
+    base_idx = np.flatnonzero(time_mask)
+    if base_idx.size == 0:
+        raise ValueError(f"No samples remain after applying time window [{start_time}, {end_time}] s.")
+
+    idx = base_idx[:: max(stride, 1)]
     if max_samples is not None and idx.shape[0] > max_samples:
         pick = np.linspace(0, idx.shape[0] - 1, max_samples).round().astype(int)
         idx = idx[pick]
 
-    t = timestamps[idx]
-    t = t - t[0]
+    t = relative_time[idx]
     v_world = x[3:6, idx]
     quat_wxyz = x[6:10, idx]
     imu_linear_acc_body = imu_linear_acc_body[:, idx]
@@ -90,10 +104,57 @@ def load_signals(mat_file: Path, stride: int, max_samples: int | None, force_key
         "v_world": v_world,
         "quat_wxyz": quat_wxyz,
         "imu_linear_acc_body": imu_linear_acc_body,
+        "imu_linear_acc_body_raw": imu_linear_acc_body.copy(),
         "act_force_z": force_z,
         "force_key": force_key,
         "rotations": rotations,
+        "start_time": start_time,
+        "end_time": np.nan if end_time is None else end_time,
+        "imu_bias_body": np.zeros(3),
     }
+
+
+def estimate_imu_bias_body(
+    signals: dict,
+    mass: float,
+    imu_is_specific_force: bool,
+    gravity: float,
+    horizontal_speed_threshold: float,
+    vertical_speed_threshold: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    v_world = signals["v_world"]
+    rotations = signals["rotations"]
+    imu_linear_acc_body = signals["imu_linear_acc_body"]
+    act_force_z = signals["act_force_z"]
+
+    v_body = np.zeros_like(v_world)
+    residual_body = imu_linear_acc_body.copy()
+    for i, R in enumerate(rotations):
+        v_body[:, i] = R.T @ v_world[:, i]
+        if not imu_is_specific_force:
+            residual_body[:, i] += R.T @ np.array([0.0, 0.0, gravity])
+    residual_body[2, :] -= act_force_z / mass
+
+    low_speed_mask = (
+        (np.sqrt(v_body[0, :] ** 2 + v_body[1, :] ** 2) <= horizontal_speed_threshold)
+        & (np.abs(v_body[2, :]) <= vertical_speed_threshold)
+    )
+    if not np.any(low_speed_mask):
+        raise ValueError(
+            "No samples available for IMU bias estimation. "
+            f"Try increasing --bias-speed-threshold or --bias-vertical-speed-threshold."
+        )
+
+    return np.median(residual_body[:, low_speed_mask], axis=1), low_speed_mask
+
+
+def apply_imu_bias(signals: dict, imu_bias_body: np.ndarray, bias_mask: np.ndarray | None = None) -> None:
+    bias = np.asarray(imu_bias_body, dtype=float).reshape(3)
+    signals["imu_linear_acc_body_raw"] = signals["imu_linear_acc_body"].copy()
+    signals["imu_linear_acc_body"] = signals["imu_linear_acc_body"] - bias.reshape(3, 1)
+    signals["imu_bias_body"] = bias
+    if bias_mask is not None:
+        signals["imu_bias_sample_mask"] = bias_mask
 
 
 def build_regression(
@@ -102,6 +163,7 @@ def build_regression(
     imu_is_specific_force: bool,
     speed_threshold: float,
     smooth_eps: float,
+    gravity: float,
 ) -> tuple[np.ndarray, np.ndarray, dict]:
     v_world = signals["v_world"]
     imu_linear_acc_body = signals["imu_linear_acc_body"]
@@ -115,7 +177,7 @@ def build_regression(
     design_all = np.zeros((3 * n, 7))
     rhs_all = np.zeros(3 * n)
 
-    gravity_world = np.array([0.0, 0.0, GRAVITY])
+    gravity_world = np.array([0.0, 0.0, gravity])
 
     for i in range(n):
         R = rotations[i]
@@ -206,8 +268,9 @@ def compute_model(
     imu_is_specific_force: bool,
     speed_threshold: float,
     smooth_eps: float,
+    gravity: float,
 ) -> dict:
-    design, rhs, extra = build_regression(signals, mass, imu_is_specific_force, speed_threshold, smooth_eps)
+    design, rhs, extra = build_regression(signals, mass, imu_is_specific_force, speed_threshold, smooth_eps, gravity)
     predicted_fit_world_flat = design @ params
     residual_fit_flat = predicted_fit_world_flat - rhs
 
@@ -256,6 +319,7 @@ def save_results(
     signals: dict,
     speed_threshold: float,
     smooth_eps: float,
+    gravity: float,
 ) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -266,7 +330,15 @@ def save_results(
     result["samples_used"] = int(np.count_nonzero(model["fit_sample_mask"]))
     result["speed_threshold_mps"] = float(speed_threshold)
     result["smooth_eps"] = float(smooth_eps)
+    result["gravity"] = float(gravity)
     result["force_key"] = str(signals.get("force_key", "act_force_z"))
+    result["start_time_s"] = float(signals.get("start_time", 0.0))
+    end_time = signals.get("end_time", np.nan)
+    result["end_time_s"] = None if np.isnan(end_time) else float(end_time)
+    imu_bias_body = np.asarray(signals.get("imu_bias_body", np.zeros(3)), dtype=float).reshape(3)
+    result["imu_bias_body_x"] = float(imu_bias_body[0])
+    result["imu_bias_body_y"] = float(imu_bias_body[1])
+    result["imu_bias_body_z"] = float(imu_bias_body[2])
     residual = model["residual_world"]
     fit_residual = model["fit_residual_world"]
     result["rmse_world_x"] = float(np.sqrt(np.mean(residual[0, :] ** 2)))
@@ -295,6 +367,16 @@ def save_results(
             "fit_sample_mask": model["fit_sample_mask"].astype(np.uint8).reshape(1, -1),
             "horizontal_speed_body": model["horizontal_speed_body"].reshape(1, -1),
             "force_key": np.array([signals.get("force_key", "act_force_z")], dtype=object),
+            "start_time": np.array([[signals.get("start_time", 0.0)]], dtype=float),
+            "end_time": np.array([[signals.get("end_time", np.nan)]], dtype=float),
+            "gravity": np.array([[gravity]], dtype=float),
+            "imu_bias_body": imu_bias_body.reshape(3, 1),
+            "imu_linear_acc_body_raw": signals.get("imu_linear_acc_body_raw", signals["imu_linear_acc_body"]),
+            "imu_linear_acc_body_corrected": signals["imu_linear_acc_body"],
+            "imu_bias_sample_mask": signals.get(
+                "imu_bias_sample_mask",
+                np.zeros(signals["t"].shape[0], dtype=np.uint8),
+            ).astype(np.uint8).reshape(1, -1),
         },
     )
 
@@ -310,6 +392,9 @@ def plot_results(output_dir: Path, signals: dict, model: dict) -> None:
     t = signals["t"]
     labels = ("x", "y", "z")
     fit_mask = model["fit_sample_mask"]
+    measured_drag_body = np.zeros_like(model["measured_drag_world"])
+    for i, R in enumerate(signals["rotations"]):
+        measured_drag_body[:, i] = R.T @ model["measured_drag_world"][:, i]
 
     fig, axes = plt.subplots(3, 1, figsize=(11, 8), sharex=True)
     for i, label in enumerate(labels):
@@ -345,6 +430,28 @@ def plot_results(output_dir: Path, signals: dict, model: dict) -> None:
         axes[i].grid(True)
     axes[-1].set_xlabel("time [s]")
     save_figure(fig, output_dir, "body_frame_velocity")
+
+    fig, axes = plt.subplots(3, 1, figsize=(11, 8), sharex=False)
+    for i, label in enumerate(labels):
+        axes[i].scatter(
+            model["v_body"][i, :],
+            measured_drag_body[i, :],
+            s=2,
+            alpha=0.12,
+            label=f"measured drag body {label}",
+        )
+        axes[i].scatter(
+            model["v_body"][i, fit_mask],
+            model["predicted_drag_body"][i, fit_mask],
+            s=3,
+            alpha=0.45,
+            label=f"model drag body {label}",
+        )
+        axes[i].set_xlabel(f"v_body {label} [m/s]")
+        axes[i].set_ylabel(f"drag body {label} [m/s^2]")
+        axes[i].legend(loc="best")
+        axes[i].grid(True)
+    save_figure(fig, output_dir, "drag_body_velocity_vs_drag")
 
     fig, ax = plt.subplots(1, 1, figsize=(11, 4))
     ax.plot(t, model["horizontal_speed_body"], label="body horizontal speed")
@@ -407,9 +514,52 @@ def parse_args() -> argparse.Namespace:
         help="Smooth |v| as sqrt(v^2 + eps^2). eps=0 reproduces |v| (default: %(default)s).",
     )
     parser.add_argument(
+        "--gravity",
+        type=float,
+        default=GRAVITY,
+        help="Gravity magnitude in m/s^2 used during identification (default: %(default)s).",
+    )
+    parser.add_argument(
         "--force-key",
         default="act_force_z",
         help="MAT key for body z force, for example act_force_z or applied_force_z (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--start-time",
+        type=float,
+        default=0.0,
+        help="Discard samples before this relative time in seconds before fitting and validation plots.",
+    )
+    parser.add_argument(
+        "--end-time",
+        type=float,
+        default=None,
+        help="Optional final relative time in seconds for fitting and validation plots.",
+    )
+    parser.add_argument(
+        "--estimate-imu-bias",
+        action="store_true",
+        help="Estimate and subtract constant body-frame IMU acceleration bias from low-speed samples.",
+    )
+    parser.add_argument(
+        "--imu-bias",
+        type=float,
+        nargs=3,
+        default=None,
+        metavar=("BX", "BY", "BZ"),
+        help="Fixed body-frame IMU acceleration bias to subtract before fitting.",
+    )
+    parser.add_argument(
+        "--bias-speed-threshold",
+        type=float,
+        default=0.5,
+        help="Maximum body horizontal speed used for automatic IMU bias estimation.",
+    )
+    parser.add_argument(
+        "--bias-vertical-speed-threshold",
+        type=float,
+        default=0.5,
+        help="Maximum absolute body vertical speed used for automatic IMU bias estimation.",
     )
     return parser.parse_args()
 
@@ -419,14 +569,29 @@ def main() -> None:
     mat_file = Path(args.mat_file).expanduser().resolve()
     output_dir = Path(args.output_dir).expanduser().resolve()
 
-    signals = load_signals(mat_file, args.stride, args.max_samples, args.force_key)
+    signals = load_signals(mat_file, args.stride, args.max_samples, args.force_key, args.start_time, args.end_time)
     imu_is_specific_force = not args.imu_is_kinematic_acceleration
+    if args.estimate_imu_bias and args.imu_bias is not None:
+        raise ValueError("Use either --estimate-imu-bias or --imu-bias, not both.")
+    if args.estimate_imu_bias:
+        imu_bias_body, bias_mask = estimate_imu_bias_body(
+            signals,
+            args.mass,
+            imu_is_specific_force,
+            args.gravity,
+            args.bias_speed_threshold,
+            args.bias_vertical_speed_threshold,
+        )
+        apply_imu_bias(signals, imu_bias_body, bias_mask)
+    elif args.imu_bias is not None:
+        apply_imu_bias(signals, np.asarray(args.imu_bias, dtype=float))
     design, rhs, _ = build_regression(
         signals,
         args.mass,
         imu_is_specific_force,
         args.speed_threshold,
         args.smooth_eps,
+        args.gravity,
     )
     params, stats = solve_drag_ipopt(design, rhs)
     model = compute_model(
@@ -436,9 +601,10 @@ def main() -> None:
         imu_is_specific_force,
         args.speed_threshold,
         args.smooth_eps,
+        args.gravity,
     )
 
-    save_results(output_dir, params, stats, model, signals, args.speed_threshold, args.smooth_eps)
+    save_results(output_dir, params, stats, model, signals, args.speed_threshold, args.smooth_eps, args.gravity)
     plot_results(output_dir, signals, model)
 
     print("Identified mass-normalized drag parameters:")
@@ -449,6 +615,11 @@ def main() -> None:
     print(f"  kz1 = {params[4]:.8g}")
     print(f"  kz2 = {params[5]:.8g}")
     print(f"  kh  = {params[6]:.8g}")
+    imu_bias_body = np.asarray(signals.get("imu_bias_body", np.zeros(3)), dtype=float).reshape(3)
+    print("IMU acceleration bias subtracted [body m/s^2]:")
+    print(f"  bx = {imu_bias_body[0]:.8g}")
+    print(f"  by = {imu_bias_body[1]:.8g}")
+    print(f"  bz = {imu_bias_body[2]:.8g}")
     print(f"Force key: {args.force_key}")
     print(f"Used {np.count_nonzero(model['fit_sample_mask'])} / {signals['t'].shape[0]} samples")
     print(f"Saved results to {output_dir}")
