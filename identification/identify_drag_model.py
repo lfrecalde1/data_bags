@@ -18,6 +18,14 @@ GRAVITY = 9.81
 MASS = 1.24
 
 
+def model_param_names(model_type: str) -> tuple[str, ...]:
+    if model_type == "diagonal":
+        return ("d1", "d2", "d3")
+    if model_type in ("linearkh", "linear_kh"):
+        return ("kdx", "kdy", "kdz", "kh")
+    return ("kx1", "kx2", "ky1", "ky2", "kz1", "kz2", "kh")
+
+
 def find_default_mat(script_dir: Path) -> Path:
     candidates = [
         Path.cwd() / DEFAULT_MAT,
@@ -164,6 +172,7 @@ def build_regression(
     speed_threshold: float,
     smooth_eps: float,
     gravity: float,
+    model_type: str = "full",
 ) -> tuple[np.ndarray, np.ndarray, dict]:
     v_world = signals["v_world"]
     imu_linear_acc_body = signals["imu_linear_acc_body"]
@@ -174,7 +183,12 @@ def build_regression(
     z_body_world = np.zeros((3, n))
     v_body = np.zeros((3, n))
     target_world = np.zeros((3, n))
-    design_all = np.zeros((3 * n, 7))
+    if model_type == "diagonal":
+        design_all = np.zeros((3 * n, 3))
+    elif model_type in ("linearkh", "linear_kh"):
+        design_all = np.zeros((3 * n, 4))
+    else:
+        design_all = np.zeros((3 * n, 7))
     rhs_all = np.zeros(3 * n)
 
     gravity_world = np.array([0.0, 0.0, gravity])
@@ -191,20 +205,38 @@ def build_regression(
         rhs_i = target_world[:, i] - thrust_acc_world
 
         vx, vy, vz = v_body[:, i]
-        sx = np.sqrt(vx * vx + smooth_eps * smooth_eps)
-        sy = np.sqrt(vy * vy + smooth_eps * smooth_eps)
-        sz = np.sqrt(vz * vz + smooth_eps * smooth_eps)
-        design_i = np.column_stack(
-            (
-                R @ np.array([-vx, 0.0, 0.0]),
-                R @ np.array([-vx * sx, 0.0, 0.0]),
-                R @ np.array([0.0, -vy, 0.0]),
-                R @ np.array([0.0, -vy * sy, 0.0]),
-                R @ np.array([0.0, 0.0, -vz]),
-                R @ np.array([0.0, 0.0, -vz * sz]),
-                R @ np.array([0.0, 0.0, vx * vx + vy * vy]),
+        if model_type == "diagonal":
+            design_i = np.column_stack(
+                (
+                    R @ np.array([-vx, 0.0, 0.0]),
+                    R @ np.array([0.0, -vy, 0.0]),
+                    R @ np.array([0.0, 0.0, -vz]),
+                )
             )
-        )
+        elif model_type in ("linearkh", "linear_kh"):
+            design_i = np.column_stack(
+                (
+                    R @ np.array([-vx, 0.0, 0.0]),
+                    R @ np.array([0.0, -vy, 0.0]),
+                    R @ np.array([0.0, 0.0, -vz]),
+                    R @ np.array([0.0, 0.0, vx * vx + vy * vy]),
+                )
+            )
+        else:
+            sx = np.sqrt(vx * vx + smooth_eps * smooth_eps)
+            sy = np.sqrt(vy * vy + smooth_eps * smooth_eps)
+            sz = np.sqrt(vz * vz + smooth_eps * smooth_eps)
+            design_i = np.column_stack(
+                (
+                    R @ np.array([-vx, 0.0, 0.0]),
+                    R @ np.array([-vx * sx, 0.0, 0.0]),
+                    R @ np.array([0.0, -vy, 0.0]),
+                    R @ np.array([0.0, -vy * sy, 0.0]),
+                    R @ np.array([0.0, 0.0, -vz]),
+                    R @ np.array([0.0, 0.0, -vz * sz]),
+                    R @ np.array([0.0, 0.0, vx * vx + vy * vy]),
+                )
+            )
 
         row_slice = slice(3 * i, 3 * i + 3)
         design_all[row_slice, :] = design_i
@@ -234,7 +266,7 @@ def build_regression(
 
 
 def solve_drag_ipopt(design: np.ndarray, rhs: np.ndarray) -> tuple[np.ndarray, dict]:
-    p = ca.MX.sym("p", 7)
+    p = ca.MX.sym("p", design.shape[1])
     A = ca.DM(design)
     b = ca.DM(rhs)
     residual = A @ p - b
@@ -252,9 +284,9 @@ def solve_drag_ipopt(design: np.ndarray, rhs: np.ndarray) -> tuple[np.ndarray, d
         },
     )
     solution = solver(
-        x0=np.array([0.1, 0.01, 0.1, 0.01, 0.1, 0.01, 0.01]),
-        lbx=np.zeros(7),
-        ubx=np.array([100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0]),
+        x0=np.full(design.shape[1], 0.1, dtype=float),
+        lbx=np.zeros(design.shape[1]),
+        ubx=np.full(design.shape[1], 100.0, dtype=float),
     )
     params = np.array(solution["x"]).reshape(-1)
     stats = solver.stats()
@@ -269,8 +301,17 @@ def compute_model(
     speed_threshold: float,
     smooth_eps: float,
     gravity: float,
+    model_type: str = "full",
 ) -> dict:
-    design, rhs, extra = build_regression(signals, mass, imu_is_specific_force, speed_threshold, smooth_eps, gravity)
+    design, rhs, extra = build_regression(
+        signals,
+        mass,
+        imu_is_specific_force,
+        speed_threshold,
+        smooth_eps,
+        gravity,
+        model_type=model_type,
+    )
     predicted_fit_world_flat = design @ params
     residual_fit_flat = predicted_fit_world_flat - rhs
 
@@ -283,18 +324,33 @@ def compute_model(
     fit_sample_mask = extra["sample_mask"]
     fit_residual_world = residual_fit_flat.reshape(np.count_nonzero(fit_sample_mask), 3).T
 
-    kx1, kx2, ky1, ky2, kz1, kz2, kh = params
     vx, vy, vz = extra["v_body"]
-    sx = np.sqrt(vx * vx + smooth_eps * smooth_eps)
-    sy = np.sqrt(vy * vy + smooth_eps * smooth_eps)
-    sz = np.sqrt(vz * vz + smooth_eps * smooth_eps)
-    predicted_drag_body = np.vstack(
-        (
-            -kx1 * vx - kx2 * vx * sx,
-            -ky1 * vy - ky2 * vy * sy,
-            -kz1 * vz - kz2 * vz * sz + kh * (vx * vx + vy * vy),
+    if model_type == "diagonal":
+        d1, d2, d3 = params
+        predicted_drag_body = np.vstack(
+            (-d1 * vx, -d2 * vy, -d3 * vz),
         )
-    )
+    elif model_type in ("linearkh", "linear_kh"):
+        kdx, kdy, kdz, kh = params
+        predicted_drag_body = np.vstack(
+            (
+                -kdx * vx,
+                -kdy * vy,
+                -kdz * vz + kh * (vx * vx + vy * vy),
+            )
+        )
+    else:
+        sx = np.sqrt(vx * vx + smooth_eps * smooth_eps)
+        sy = np.sqrt(vy * vy + smooth_eps * smooth_eps)
+        sz = np.sqrt(vz * vz + smooth_eps * smooth_eps)
+        kx1, kx2, ky1, ky2, kz1, kz2, kh = params
+        predicted_drag_body = np.vstack(
+            (
+                -kx1 * vx - kx2 * vx * sx,
+                -ky1 * vy - ky2 * vy * sy,
+                -kz1 * vz - kz2 * vz * sz + kh * (vx * vx + vy * vy),
+            )
+        )
 
     return {
         "design": design,
@@ -317,15 +373,18 @@ def save_results(
     stats: dict,
     model: dict,
     signals: dict,
+    mass: float,
     speed_threshold: float,
     smooth_eps: float,
     gravity: float,
+    model_type: str,
 ) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    names = ("kx1", "kx2", "ky1", "ky2", "kz1", "kz2", "kh")
+    names = model_param_names(model_type)
     result = {name: float(value) for name, value in zip(names, params)}
     result["ipopt_return_status"] = stats.get("return_status", "")
+    result["mass_kg"] = float(mass)
     result["samples_total"] = int(signals["t"].shape[0])
     result["samples_used"] = int(np.count_nonzero(model["fit_sample_mask"]))
     result["speed_threshold_mps"] = float(speed_threshold)
@@ -367,6 +426,7 @@ def save_results(
             "fit_sample_mask": model["fit_sample_mask"].astype(np.uint8).reshape(1, -1),
             "horizontal_speed_body": model["horizontal_speed_body"].reshape(1, -1),
             "force_key": np.array([signals.get("force_key", "act_force_z")], dtype=object),
+            "mass_kg": np.array([[float(mass)]], dtype=float),
             "start_time": np.array([[signals.get("start_time", 0.0)]], dtype=float),
             "end_time": np.array([[signals.get("end_time", np.nan)]], dtype=float),
             "gravity": np.array([[gravity]], dtype=float),
@@ -514,6 +574,13 @@ def parse_args() -> argparse.Namespace:
         help="Smooth |v| as sqrt(v^2 + eps^2). eps=0 reproduces |v| (default: %(default)s).",
     )
     parser.add_argument(
+        "--model",
+        choices=["full", "diagonal", "linearkh", "linear_kh"],
+        default="full",
+        help="Drag basis: full nonlinear, diagonal linear (R*diag(d)*R^T*v), "
+             "or linear+kh model: [-kdx*vx, -kdy*vy, -kdz*vz + kh*(vx^2+vy^2)].",
+    )
+    parser.add_argument(
         "--gravity",
         type=float,
         default=GRAVITY,
@@ -592,6 +659,7 @@ def main() -> None:
         args.speed_threshold,
         args.smooth_eps,
         args.gravity,
+        model_type=args.model,
     )
     params, stats = solve_drag_ipopt(design, rhs)
     model = compute_model(
@@ -602,19 +670,27 @@ def main() -> None:
         args.speed_threshold,
         args.smooth_eps,
         args.gravity,
+        model_type=args.model,
     )
 
-    save_results(output_dir, params, stats, model, signals, args.speed_threshold, args.smooth_eps, args.gravity)
+    save_results(
+        output_dir,
+        params,
+        stats,
+        model,
+        signals,
+        args.mass,
+        args.speed_threshold,
+        args.smooth_eps,
+        args.gravity,
+        model_type=args.model,
+    )
     plot_results(output_dir, signals, model)
 
     print("Identified mass-normalized drag parameters:")
-    print(f"  kx1 = {params[0]:.8g}")
-    print(f"  kx2 = {params[1]:.8g}")
-    print(f"  ky1 = {params[2]:.8g}")
-    print(f"  ky2 = {params[3]:.8g}")
-    print(f"  kz1 = {params[4]:.8g}")
-    print(f"  kz2 = {params[5]:.8g}")
-    print(f"  kh  = {params[6]:.8g}")
+    names = model_param_names(args.model)
+    for name, value in zip(names, params):
+        print(f"  {name} = {value:.8g}")
     imu_bias_body = np.asarray(signals.get("imu_bias_body", np.zeros(3)), dtype=float).reshape(3)
     print("IMU acceleration bias subtracted [body m/s^2]:")
     print(f"  bx = {imu_bias_body[0]:.8g}")

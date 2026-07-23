@@ -28,6 +28,10 @@ setup(
             "main_simulation = data_bags.main_simulation:main",
             "real_flight_drag_identification = data_bags.real_flight_drag_identification:main",
             "real_flight_bag_plots = data_bags.real_flight_bag_plots:main",
+            "nmpc_no_drag_model_drag_identification = data_bags.identification.drag_identification_from_simulation_bag:main",
+            "onboard_drag_identification = data_bags.identification.drag_identification_from_onboard:main",
+            "betaflight_drag_identification = data_bags.identification.drag_identification_from_betaflight:main",
+            "compare_onboard_vs_betaflight_drag = data_bags.identification.compare_onboard_vs_betaflight_drag:main",
         ],
     },
 )
