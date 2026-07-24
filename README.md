@@ -54,3 +54,23 @@ python3 src/data_bags/identification/drag_identification_from_simulation_bag.py 
 ```
 
 You can use the same IMU-bias flags as needed for your dataset.
+
+### Drag model options
+
+Use `--model diagonal` for the purely linear model:
+
+```text
+[-d1*vx, -d2*vy, -d3*vz]
+```
+
+Use `--model linear_kh` for the linear model with the body-z horizontal-speed term:
+
+```text
+[-kdx*vx, -kdy*vy, -kdz*vz + kh*(vx^2 + vy^2)]
+```
+
+Use `--model cubic_xy` for the smooth polynomial model without `abs` or `sqrt`:
+
+```text
+[-dx1*vx - dx3*vx^3, -dy1*vy - dy3*vy^3, -dz*vz]
+```

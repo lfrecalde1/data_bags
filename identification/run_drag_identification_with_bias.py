@@ -30,7 +30,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--robot-name", default="eagle8")
     parser.add_argument("--mass", type=float, default=0.85)
     parser.add_argument("--kf", type=float, default=2.063751543951938e-06, help="Used by Betaflight identification.")
-    parser.add_argument("--model", default="linear_kh", choices=["diagonal", "full", "linearkh", "linear_kh"])
+    parser.add_argument(
+        "--model",
+        default="linear_kh",
+        choices=["diagonal", "cubic_xy", "full", "linearkh", "linear_kh"],
+    )
     parser.add_argument("--start-time", type=float, default=30.0)
     parser.add_argument("--end-time", type=float, default=None)
     parser.add_argument("--speed-threshold", type=float, default=1.0)

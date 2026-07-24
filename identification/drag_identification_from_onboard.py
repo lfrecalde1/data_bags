@@ -16,6 +16,7 @@ try:
         estimate_imu_bias_body,
         apply_imu_bias,
         GRAVITY,
+        model_param_names,
         save_results,
         plot_results,
         solve_drag_ipopt,
@@ -27,6 +28,7 @@ except Exception:
         estimate_imu_bias_body,
         apply_imu_bias,
         GRAVITY,
+        model_param_names,
         save_results,
         plot_results,
         solve_drag_ipopt,
@@ -208,7 +210,7 @@ def parse_args() -> argparse.Namespace:
         default=1.0,
         help="Minimum body horizontal speed [m/s] used for fitting.",
     )
-    parser.add_argument("--model", choices=["diagonal", "full", "linearkh", "linear_kh"], default="linearkh")
+    parser.add_argument("--model", choices=["diagonal", "cubic_xy", "full", "linearkh", "linear_kh"], default="linearkh")
     parser.add_argument("--start-time", type=float, default=30.0, help="Discard samples before this relative time [s].")
     parser.add_argument("--end-time", type=float, default=None, help="Optional final relative time [s].")
     parser.add_argument("--stride", type=int, default=1, help="Use every Nth synchronized sample.")
@@ -321,9 +323,7 @@ def main() -> None:
         print(f"  {topic}: {count} messages")
     model_name = "linearkh" if args.model in ("linearkh", "linear_kh") else args.model
     print(f"Identified drag with model '{model_name}':")
-    names = ("kdx", "kdy", "kdz", "kh") if model_name == "linearkh" else ("kx1", "kx2", "ky1", "ky2", "kz1", "kz2", "kh")
-    if model_name == "diagonal":
-        names = ("d1", "d2", "d3")
+    names = model_param_names(model_name)
     for name, value in zip(names, params):
         print(f"  {name}: {value:.8g}")
     print(f"Saved identification results to {output_dir}")

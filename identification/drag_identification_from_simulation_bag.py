@@ -253,9 +253,10 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--model",
-        choices=["full", "diagonal", "linearkh", "linear_kh"],
+        choices=["full", "diagonal", "cubic_xy", "linearkh", "linear_kh"],
         default="full",
         help="Drag basis: full nonlinear, diagonal linear (R*diag(d)*R^T*v), "
+             "cubic_xy model: [-dx1*vx-dx3*vx^3, -dy1*vy-dy3*vy^3, -dz*vz], "
              "or linear+kh model: [-kdx*vx, -kdy*vy, -kdz*vz + kh*(vx^2+vy^2)].",
     )
     return parser.parse_args()

@@ -16,6 +16,7 @@ try:
         estimate_imu_bias_body,
         apply_imu_bias,
         GRAVITY,
+        model_param_names,
         save_results,
         plot_results,
         solve_drag_ipopt,
@@ -27,6 +28,7 @@ except Exception:
         estimate_imu_bias_body,
         apply_imu_bias,
         GRAVITY,
+        model_param_names,
         save_results,
         plot_results,
         solve_drag_ipopt,
@@ -197,7 +199,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--mass", type=float, default=DEFAULT_MASS, help="Vehicle mass in kg.")
     parser.add_argument("--kf", type=float, default=DEFAULT_KF, help="Motor thrust coefficient [N/(rad/s)^2].")
     parser.add_argument("--gravity", type=float, default=GRAVITY, help="Gravity magnitude [m/s^2].")
-    parser.add_argument("--model", choices=["diagonal", "full", "linearkh", "linear_kh"], default="linearkh")
+    parser.add_argument("--model", choices=["diagonal", "cubic_xy", "full", "linearkh", "linear_kh"], default="linearkh")
     parser.add_argument(
         "--speed-threshold",
         type=float,
@@ -314,9 +316,7 @@ def main() -> None:
     print(f"Read {mcap_path}")
     for topic, count in topic_counts.items():
         print(f"  {topic}: {count} messages")
-    names = ("d1", "d2", "d3") if model_name == "diagonal" else ("kdx", "kdy", "kdz", "kh") if model_name == "linearkh" else ("kx1", "kx2", "ky1", "ky2", "kz1", "kz2", "kh")
-    if model_name == "full":
-        names = ("kx1", "kx2", "ky1", "ky2", "kz1", "kz2", "kh")
+    names = model_param_names(model_name)
     print(f"Identified drag with model '{model_name}':")
     for name, value in zip(names, params):
         print(f"  {name} = {value:.8g}")

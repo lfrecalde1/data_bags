@@ -21,6 +21,8 @@ MASS = 1.24
 def model_param_names(model_type: str) -> tuple[str, ...]:
     if model_type == "diagonal":
         return ("d1", "d2", "d3")
+    if model_type == "cubic_xy":
+        return ("dx1", "dx3", "dy1", "dy3", "dz")
     if model_type in ("linearkh", "linear_kh"):
         return ("kdx", "kdy", "kdz", "kh")
     return ("kx1", "kx2", "ky1", "ky2", "kz1", "kz2", "kh")
@@ -185,6 +187,8 @@ def build_regression(
     target_world = np.zeros((3, n))
     if model_type == "diagonal":
         design_all = np.zeros((3 * n, 3))
+    elif model_type == "cubic_xy":
+        design_all = np.zeros((3 * n, 5))
     elif model_type in ("linearkh", "linear_kh"):
         design_all = np.zeros((3 * n, 4))
     else:
@@ -210,6 +214,16 @@ def build_regression(
                 (
                     R @ np.array([-vx, 0.0, 0.0]),
                     R @ np.array([0.0, -vy, 0.0]),
+                    R @ np.array([0.0, 0.0, -vz]),
+                )
+            )
+        elif model_type == "cubic_xy":
+            design_i = np.column_stack(
+                (
+                    R @ np.array([-vx, 0.0, 0.0]),
+                    R @ np.array([-vx * vx * vx, 0.0, 0.0]),
+                    R @ np.array([0.0, -vy, 0.0]),
+                    R @ np.array([0.0, -vy * vy * vy, 0.0]),
                     R @ np.array([0.0, 0.0, -vz]),
                 )
             )
@@ -329,6 +343,15 @@ def compute_model(
         d1, d2, d3 = params
         predicted_drag_body = np.vstack(
             (-d1 * vx, -d2 * vy, -d3 * vz),
+        )
+    elif model_type == "cubic_xy":
+        dx1, dx3, dy1, dy3, dz = params
+        predicted_drag_body = np.vstack(
+            (
+                -dx1 * vx - dx3 * vx * vx * vx,
+                -dy1 * vy - dy3 * vy * vy * vy,
+                -dz * vz,
+            )
         )
     elif model_type in ("linearkh", "linear_kh"):
         kdx, kdy, kdz, kh = params
@@ -575,9 +598,10 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--model",
-        choices=["full", "diagonal", "linearkh", "linear_kh"],
+        choices=["full", "diagonal", "cubic_xy", "linearkh", "linear_kh"],
         default="full",
         help="Drag basis: full nonlinear, diagonal linear (R*diag(d)*R^T*v), "
+             "cubic_xy model: [-dx1*vx-dx3*vx^3, -dy1*vy-dy3*vy^3, -dz*vz], "
              "or linear+kh model: [-kdx*vx, -kdy*vy, -kdz*vz + kh*(vx^2+vy^2)].",
     )
     parser.add_argument(
