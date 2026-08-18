@@ -138,6 +138,47 @@ For custom simulation topic names, add for example:
   --actuator-topic /vehicle/actuator_wrench
 ```
 
+### Identify TRPY-to-motor lag
+
+Use `identify_trpy_motor_lag.py` to identify the actuator dynamics seen by a
+controller that publishes collective thrust and receives BetaFlight motor
+speed. The script reconstructs
+
+```text
+T_beta = kf * sum(omega_i^2)
+```
+
+and fits both a free first-order-plus-dead-time model and a lumped first-order
+model with no explicit delay. The latter matches the model used by
+`quadrotor_drag_controller`.
+
+```bash
+python3 src/data_bags/identification/identify_trpy_motor_lag.py \
+  --bag-path /home/fer/PHD_RESEARCH/payload_transportation_ws_kilted/drag_identification_01 \
+  --robot-name eagle11 \
+  --kf 2.063751543951938e-06 \
+  --output-dir src/data_bags/results/drag_identification_01/lag
+```
+
+For `drag_identification_01`, the fit gives:
+
+| Model | Gain | Pole | Delay | Pole + delay |
+| --- | ---: | ---: | ---: | ---: |
+| TRPY to BetaFlight, free FOPDT | 1.00055 | 24.79 ms | 1.72 ms | 26.51 ms |
+| TRPY to BetaFlight, controller-compatible | 1.00106 | 26.52 ms | fixed to 0 | 26.52 ms |
+| Mean of four allocated motor-speed fits | approximately 1 | 24.88 ms | 2.20 ms | 27.08 ms |
+
+The direct TRPY/BetaFlight fit uses rosbag record timestamps because these two
+message headers use different time bases in this recording. Per-motor fits use
+the common simulation timestamps in BetaFlight and actuator telemetry. The
+identified 26.52 ms lumped value is the appropriate starting point for the
+current controller's `thrust_time_constant` parameter.
+
+Although the actuator XML requests an 18 ms delay, that delay is not present as
+a separate end-to-end dead time in this bag. Do not add 18 ms to the identified
+pole without first verifying the response in a dedicated step or multisine
+recording.
+
 ## 4. Real-world bags
 
 Use data collected in calm air when possible. Wind makes the fitted drag depend

@@ -1,0 +1,136 @@
+{
+  "bag_path": "/home/fer/PHD_RESEARCH/payload_transportation_ws_kilted/drag_identification_01",
+  "robot_name": "eagle11",
+  "kf_n_per_rad_s_squared": 2.063751543951938e-06,
+  "time_basis": {
+    "collective_fit": "rosbag record timestamps",
+    "telemetry_and_motor_fits": "message header simulation timestamps",
+    "trpy_and_betaflight_header_time_bases_match": false,
+    "trpy_median_header_period_s": 0.004451741,
+    "betaflight_median_header_period_s": 0.0037500000000000003
+  },
+  "samples": {
+    "trpy": 59400,
+    "betaflight": 59405,
+    "actuator_telemetry": 59404,
+    "collective_resampled": 59402
+  },
+  "collective_trpy_to_betaflight": {
+    "free_fopdt": {
+      "gain": 1.0005533257261783,
+      "time_constant_s": 0.024789581529890928,
+      "delay_s": 0.001716679063758894,
+      "effective_low_frequency_lag_s": 0.02650626059364982,
+      "weighted_complex_rmse": 0.002273944532563156,
+      "selected_frequency_bins": 75,
+      "minimum_selected_frequency_hz": 0.05859375,
+      "maximum_selected_frequency_hz": 3.22265625,
+      "mean_selected_coherence": 0.9869498963236208
+    },
+    "lumped_first_order": {
+      "gain": 1.0010570702494415,
+      "time_constant_s": 0.026520840231966075,
+      "delay_s": 0.0,
+      "effective_low_frequency_lag_s": 0.026520840231966075,
+      "weighted_complex_rmse": 0.0022756106029406756,
+      "selected_frequency_bins": 75,
+      "minimum_selected_frequency_hz": 0.05859375,
+      "maximum_selected_frequency_hz": 3.22265625,
+      "mean_selected_coherence": 0.9869498963236208,
+      "steady_offset_n": -0.040810534708267454,
+      "time_domain_rmse_n": 0.21419346171985626
+    }
+  },
+  "collective_received_trpy_to_betaflight": {
+    "free_fopdt": {
+      "gain": 1.0002484511128384,
+      "time_constant_s": 0.024622010592809,
+      "delay_s": 1.9084623606035454e-24,
+      "effective_low_frequency_lag_s": 0.024622010592809,
+      "weighted_complex_rmse": 0.0022566087274222056,
+      "selected_frequency_bins": 75,
+      "minimum_selected_frequency_hz": 0.05859375,
+      "maximum_selected_frequency_hz": 3.22265625,
+      "mean_selected_coherence": 0.9871700952870825
+    },
+    "lumped_first_order": {
+      "gain": 1.0002484511430008,
+      "time_constant_s": 0.024622010595769163,
+      "delay_s": 0.0,
+      "effective_low_frequency_lag_s": 0.024622010595769163,
+      "weighted_complex_rmse": 0.0022566087274222078,
+      "selected_frequency_bins": 75,
+      "minimum_selected_frequency_hz": 0.05859375,
+      "maximum_selected_frequency_hz": 3.22265625,
+      "mean_selected_coherence": 0.9871700952870825
+    }
+  },
+  "per_motor_ctrl_to_betaflight": [
+    {
+      "gain": 1.0004148247164013,
+      "time_constant_s": 0.02487059237225025,
+      "delay_s": 0.0022187023636470143,
+      "effective_low_frequency_lag_s": 0.027089294735897263,
+      "weighted_complex_rmse": 0.0002563365361107597,
+      "selected_frequency_bins": 681,
+      "minimum_selected_frequency_hz": 0.05859375,
+      "maximum_selected_frequency_hz": 19.98046875,
+      "mean_selected_coherence": 0.9937574738667755,
+      "motor": 1
+    },
+    {
+      "gain": 0.9996255662680404,
+      "time_constant_s": 0.02486791266242481,
+      "delay_s": 0.0022065702295594476,
+      "effective_low_frequency_lag_s": 0.027074482891984254,
+      "weighted_complex_rmse": 0.00023207339798138254,
+      "selected_frequency_bins": 681,
+      "minimum_selected_frequency_hz": 0.05859375,
+      "maximum_selected_frequency_hz": 19.98046875,
+      "mean_selected_coherence": 0.9932983829267629,
+      "motor": 2
+    },
+    {
+      "gain": 0.9995612988924581,
+      "time_constant_s": 0.02484894075175462,
+      "delay_s": 0.002209992464419229,
+      "effective_low_frequency_lag_s": 0.02705893321617385,
+      "weighted_complex_rmse": 0.00023504032555066097,
+      "selected_frequency_bins": 681,
+      "minimum_selected_frequency_hz": 0.05859375,
+      "maximum_selected_frequency_hz": 19.98046875,
+      "mean_selected_coherence": 0.993388578406133,
+      "motor": 3
+    },
+    {
+      "gain": 1.0002743047784644,
+      "time_constant_s": 0.024936142924891533,
+      "delay_s": 0.002167656997888679,
+      "effective_low_frequency_lag_s": 0.02710379992278021,
+      "weighted_complex_rmse": 0.00025249178176760836,
+      "selected_frequency_bins": 681,
+      "minimum_selected_frequency_hz": 0.05859375,
+      "maximum_selected_frequency_hz": 19.98046875,
+      "mean_selected_coherence": 0.994137795740836,
+      "motor": 4
+    }
+  ],
+  "per_motor_summary": {
+    "mean_time_constant_s": 0.0248808971778303,
+    "std_time_constant_s": 3.297003334181742e-05,
+    "mean_delay_s": 0.0022007305138785926,
+    "std_delay_s": 1.9600579398861e-05,
+    "mean_effective_low_frequency_lag_s": 0.027081627691708896
+  },
+  "telemetry_consistency": {
+    "betaflight_vs_actuator_motor_omega_rmse_rad_s": 0.0,
+    "betaflight_vs_actuator_motor_omega_max_abs_rad_s": 0.0,
+    "betaflight_force_vs_actuator_force_rmse_n": 1.7516041280639832e-15,
+    "betaflight_force_vs_actuator_force_max_abs_n": 1.4210854715202004e-14,
+    "desired_vs_allocated_force_rmse_n": 0.015269379177745493,
+    "desired_vs_allocated_force_max_abs_n": 0.5383789758848962,
+    "allocated_force_difference_fraction_over_0p05_n": 0.0019358965726213723
+  },
+  "recommended_controller_thrust_time_constant_s": 0.026520840231966075,
+  "interpretation": "Use the lumped no-explicit-delay time constant in the current controller. Treat free tau and delay separately only when the input has enough high-frequency excitation to identify both."
+}
